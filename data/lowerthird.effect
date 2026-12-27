@@ -13,17 +13,17 @@ struct VertInOut {
     float2 uv : TEXCOORD0;
 };
 
-VertInOut VSDefault(VertInOut input)
+VertInOut VSDefault(VertInOut vert_in)
 {
     VertInOut output;
-    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
-    output.uv = input.uv;
+    output.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+    output.uv = vert_in.uv;
     return output;
 }
 
-float4 PSDraw(VertInOut input) : TARGET
+float4 PSDraw(VertInOut vert_in) : TARGET
 {
-    float4 color = image.Sample(imageSampler, input.uv);
+    float4 color = image.Sample(imageSampler, vert_in.uv);
     color.a *= opacity;
     return color;
 }
