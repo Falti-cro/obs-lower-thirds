@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(obs-lower-thirds LANGUAGES CXX)
-set(PLUGIN_BUILD_VERSION "0.1.1" CACHE STRING "Plugin version")
+set(PLUGIN_BUILD_VERSION "0.1.2" CACHE STRING "Plugin version")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
