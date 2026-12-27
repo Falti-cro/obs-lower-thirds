@@ -1,0 +1,113 @@
+name: LowerThird Windows x64 (OBS 28.1.2)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: obs28-lowerthird-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v5
+      - name: Restore OBS 28.1.2 source cache
+        id: source-cache
+        uses: actions/cache@v5
+        with:
+          path: obs-sdk
+          key: obs28-source-28.1.2-windows-2022-x64-v1
+      - name: Checkout OBS Studio 28.1.2
+        if: steps.source-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: obsproject/obs-studio
+          ref: 28.1.2
+          path: obs-sdk
+          submodules: recursive
+      - name: Restore OBS build and dependency cache
+        id: obs-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            obs-sdk/build64
+            obs-build-dependencies
+          key: obs28-2022-msvc-x64-deps-2022-08-02-qt-6.3.1-lowerthird-v1
+          restore-keys: obs28-2022-msvc-x64-deps-2022-08-02-qt-6.3.1-
+      - name: Build OBS SDK
+        if: steps.obs-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        working-directory: obs-sdk
+        run: |
+          $PSNativeCommandArgumentPassing = "Legacy"
+          $env:CFLAGS = "/wd5286 /wd5287"
+          $env:CXXFLAGS = "/wd5286 /wd5287"
+          ./CI/build-windows.ps1 -BuildArch x64 -BuildConfiguration Release
+          cmake --install build64 --config Release
+      - name: Configure plugin
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $pwd "obs-sdk"
+          cmake -S . -B build-plugin -A x64 -DOBS_SDK_ROOT="$sdk" -DPLUGIN_BUILD_VERSION="0.1.0" -DBUILD_TESTING=ON
+      - name: Build plugin and tests
+        run: cmake --build build-plugin --config Release
+      - name: Run unit tests
+        run: ctest --test-dir build-plugin -C Release --output-on-failure
+      - name: Stage and verify plugin
+        shell: pwsh
+        run: |
+          $stage = Join-Path $pwd "stage"
+          cmake --install build-plugin --config Release --prefix $stage
+          $dll = Join-Path $stage "obs-plugins/64bit/obs-lower-thirds.dll"
+          $locale = Join-Path $stage "data/obs-plugins/obs-lower-thirds/locale/en-US.ini"
+          if (!(Test-Path $dll)) { throw "Plugin DLL not found: $dll" }
+          if (!(Test-Path $locale)) { throw "Locale file not found: $locale" }
+      - name: Build LowerThird installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=0.1.0" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          $setup = Join-Path $pwd "installer-output/LowerThird-Setup-v0.1.0.exe"
+          if (!(Test-Path $setup)) { throw "Installer not found: $setup" }
+      - name: Package and verify exact deliverables
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $portablePath = Join-Path $pwd "OBS-LowerThird-v0.1.0.zip"
+          if (Test-Path $portablePath) { Remove-Item $portablePath -Force }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $pwd "stage"), $portablePath)
+          $setup = Join-Path $pwd "installer-output/LowerThird-Setup-v0.1.0.exe"
+          $installerPath = Join-Path $pwd "LowerThird-v0.1.0.zip"
+          if (Test-Path $installerPath) { Remove-Item $installerPath -Force }
+          $installerZip = [System.IO.Compression.ZipFile]::Open($installerPath, [System.IO.Compression.ZipArchiveMode]::Create)
+          [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($installerZip, $setup, "LowerThird-Setup-v0.1.0.exe") | Out-Null
+          $installerZip.Dispose()
+          $portable = [System.IO.Compression.ZipFile]::OpenRead($portablePath)
+          $portableEntries = @($portable.Entries | ForEach-Object { $_.FullName })
+          $portable.Dispose()
+          if (!($portableEntries -contains "obs-plugins/64bit/obs-lower-thirds.dll")) { throw "Portable ZIP is missing the plugin DLL: $portableEntries" }
+          if (!($portableEntries -contains "data/obs-plugins/obs-lower-thirds/locale/en-US.ini")) { throw "Portable ZIP is missing the English locale: $portableEntries" }
+          if (!($portableEntries -contains "data/obs-plugins/obs-lower-thirds/lowerthird.effect")) { throw "Portable ZIP is missing the effect file: $portableEntries" }
+          $installerZip = [System.IO.Compression.ZipFile]::OpenRead($installerPath)
+          $installerEntries = @($installerZip.Entries | ForEach-Object { $_.FullName })
+          $installerZip.Dispose()
+          if ($installerEntries.Count -ne 1 -or $installerEntries[0] -ne "LowerThird-Setup-v0.1.0.exe") { throw "Installer ZIP contents are incorrect: $installerEntries" }
+      - name: Upload installer ZIP
+        uses: actions/upload-artifact@v6
+        with:
+          name: LowerThird-v0.1.0
+          path: LowerThird-v0.1.0.zip
+          if-no-files-found: error
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v6
+        with:
+          name: OBS-LowerThird-v0.1.0
+          path: OBS-LowerThird-v0.1.0.zip
+          if-no-files-found: error

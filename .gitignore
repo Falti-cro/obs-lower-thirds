@@ -1,0 +1,6 @@
+/build-plugin/
+/obs-sdk/
+/obs-build-dependencies/
+/stage/
+/installer-output/
+*.zip
