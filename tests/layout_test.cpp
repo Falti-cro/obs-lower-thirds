@@ -97,6 +97,42 @@ int main()
     check(transition.tick(.1f, 0.f) == 0.f && transition.complete(),
           "zero duration hides immediately");
 
+    const auto hidden = staged_masks(0.f, 760.f, 280.f);
+    const auto shown = staged_masks(1.f, 760.f, 280.f);
+    const auto reversed = staged_masks(.5f, 760.f, 280.f);
+    check(hidden.panel_right == 0.f && hidden.content_right == 0.f,
+          "staged reveal starts with an empty panel and hidden content");
+    check(shown.panel_right == 1.f && shown.content_right == 1.f &&
+              shown.divider_alpha == 1.f,
+          "staged reveal ends on the complete static composition");
+    check(reversed.panel_right > 0.f && reversed.panel_right < 1.f &&
+              reversed.content_right > 0.f && reversed.content_right < 1.f,
+          "staged masks remain bounded during an interrupted reversal");
+    check(reversed.divider_x >= 0.f && reversed.divider_x <= 1.f &&
+              reversed.divider_alpha >= 0.f && reversed.divider_alpha <= 1.f,
+          "divider mask bounds and alpha stay within valid ranges");
+    Transition staged_transition;
+    staged_transition.trigger(false);
+    staged_transition.tick(.175f, .35f);
+    const float hide_progress = staged_transition.opacity;
+    staged_transition.trigger(true);
+    staged_transition.tick(.1f, .35f);
+    const float show_progress = staged_transition.opacity;
+    staged_transition.trigger(false);
+    staged_transition.tick(.1f, .35f);
+    const float reverse_progress = staged_transition.opacity;
+    check(hide_progress < show_progress && reverse_progress < show_progress &&
+              reverse_progress > 0.f,
+          "repeated staged IN/OUT reversals start from current progress");
+    check(staged_masks(reverse_progress, 760.f, 280.f).content_right <
+              staged_masks(show_progress, 760.f, 280.f).content_right,
+          "reversed staged content mask follows the reversed transition");
+    check(staged_layer_order[0] == StageLayer::panel &&
+              staged_layer_order[1] == StageLayer::divider &&
+              staged_layer_order[2] == StageLayer::logo &&
+              staged_layer_order[3] == StageLayer::text,
+          "staged layers draw panel, divider, logo, then text");
+
     if (failures != 0)
         std::fprintf(stderr, "%d test check(s) failed\n", failures);
     return failures == 0 ? 0 : 1;

@@ -68,7 +68,7 @@ jobs:
         shell: pwsh
         run: |
           $sdk = Join-Path $pwd "obs-sdk"
-          cmake -S . -B build-plugin -A x64 -DOBS_SDK_ROOT="$sdk" -DPLUGIN_BUILD_VERSION="0.1.0" -DBUILD_TESTING=ON
+          cmake -S . -B build-plugin -A x64 -DOBS_SDK_ROOT="$sdk" -DPLUGIN_BUILD_VERSION="0.1.1" -DBUILD_TESTING=ON
       - name: Build plugin and tests
         run: cmake --build build-plugin --config Release
       - name: Run unit tests
@@ -87,22 +87,22 @@ jobs:
         run: |
           choco install innosetup --yes --no-progress
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyAppVersion=0.1.0" installer.iss
+          & $iscc "/DMyAppVersion=0.1.1" installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-          $setup = Join-Path $pwd "installer-output/LowerThird-Setup-v0.1.0.exe"
+          $setup = Join-Path $pwd "installer-output/LowerThird-Setup-v0.1.1.exe"
           if (!(Test-Path $setup)) { throw "Installer not found: $setup" }
       - name: Package and verify exact deliverables
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $portablePath = Join-Path $pwd "OBS-LowerThird-v0.1.0.zip"
+          $portablePath = Join-Path $pwd "OBS-LowerThird-v0.1.1.zip"
           if (Test-Path $portablePath) { Remove-Item $portablePath -Force }
           [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $pwd "stage"), $portablePath)
-          $setup = Join-Path $pwd "installer-output/LowerThird-Setup-v0.1.0.exe"
-          $installerPath = Join-Path $pwd "LowerThird-v0.1.0.zip"
+          $setup = Join-Path $pwd "installer-output/LowerThird-Setup-v0.1.1.exe"
+          $installerPath = Join-Path $pwd "LowerThird-v0.1.1.zip"
           if (Test-Path $installerPath) { Remove-Item $installerPath -Force }
           $installerZip = [System.IO.Compression.ZipFile]::Open($installerPath, [System.IO.Compression.ZipArchiveMode]::Create)
-          [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($installerZip, $setup, "LowerThird-Setup-v0.1.0.exe") | Out-Null
+          [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($installerZip, $setup, "LowerThird-Setup-v0.1.1.exe") | Out-Null
           $installerZip.Dispose()
           $portable = [System.IO.Compression.ZipFile]::OpenRead($portablePath)
           $portableEntries = @($portable.Entries | ForEach-Object { $_.FullName })
@@ -113,16 +113,16 @@ jobs:
           $installerZip = [System.IO.Compression.ZipFile]::OpenRead($installerPath)
           $installerEntries = @($installerZip.Entries | ForEach-Object { $_.FullName })
           $installerZip.Dispose()
-          if ($installerEntries.Count -ne 1 -or $installerEntries[0] -ne "LowerThird-Setup-v0.1.0.exe") { throw "Installer ZIP contents are incorrect: $installerEntries" }
+          if ($installerEntries.Count -ne 1 -or $installerEntries[0] -ne "LowerThird-Setup-v0.1.1.exe") { throw "Installer ZIP contents are incorrect: $installerEntries" }
       - name: Upload installer ZIP
         uses: actions/upload-artifact@v6
         with:
-          name: LowerThird-v0.1.0
-          path: LowerThird-v0.1.0.zip
+          name: LowerThird-v0.1.1
+          path: LowerThird-v0.1.1.zip
           if-no-files-found: error
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v6
         with:
-          name: OBS-LowerThird-v0.1.0
-          path: OBS-LowerThird-v0.1.0.zip
+          name: OBS-LowerThird-v0.1.1
+          path: OBS-LowerThird-v0.1.1.zip
           if-no-files-found: error

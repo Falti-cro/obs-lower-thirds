@@ -28,8 +28,11 @@ struct Source {
     obs_source_t *context{};
     obs_hotkey_id show_key{}, hide_key{};
     gs_texture_t *texture{};
+    gs_texture_t *stage_textures[4]{};
     gs_effect_t *effect{};
     QImage frame;
+    QImage stage_layers[4];
+    int stage_divider_anchor = 0;
     std::string headline, subtitle, logo, font_face;
     int preset = 0, width = 1920, fixed_width = 760;
     int padding = 24, radius = 8, accent = 7;
@@ -95,12 +98,12 @@ void draw(Source *s)
     const int subtitle_height = s->subtitle.empty() ? 0 : fm_sub.height();
     const int content_height = headline_height + (subtitle_height ? subtitle_height + 4 : 0);
     const int height = std::max({64, s->padding * 2 + content_height, logo_size + s->padding * 2});
-    s->frame = QImage(box.width, height, QImage::Format_RGBA8888);
-    s->frame.fill(Qt::transparent);
-
-    QPainter painter(&s->frame);
+    for (auto &layer : s->stage_layers) {
+        layer = QImage(box.width, height, QImage::Format_RGBA8888);
+        layer.fill(Qt::transparent);
+    }
+    QPainter painter(&s->stage_layers[(int)lowerthirds::StageLayer::panel]);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::TextAntialiasing);
     const QRectF bounds(0, 0, box.width, height);
     const QRectF rounded = shape == lowerthirds::Shape::floating
                                ? bounds.adjusted(4, 2, -4, -2) : bounds;
@@ -129,31 +132,61 @@ void draw(Source *s)
         painter.fillRect(QRectF(box.logo_x, 0, std::max(48, box.logo_size + s->padding / 2), height),
                          qc(s->accent_color));
 
+    painter.end();
+
     if (!logo.isNull()) {
+        QPainter logo_painter(&s->stage_layers[(int)lowerthirds::StageLayer::logo]);
+        logo_painter.setRenderHint(QPainter::Antialiasing);
+        logo_painter.setRenderHint(QPainter::SmoothPixmapTransform);
         const QImage scaled = logo.scaled(QSize(logo_size, logo_size), Qt::KeepAspectRatio,
                                           Qt::SmoothTransformation);
         const int logo_x = shape == lowerthirds::Shape::logo_card ? box.logo_x + s->padding / 4 : box.logo_x;
         const int logo_y = (height - scaled.height()) / 2;
-        painter.drawImage(logo_x + (logo_size - scaled.width()) / 2, logo_y, scaled);
+        logo_painter.drawImage(logo_x + (logo_size - scaled.width()) / 2, logo_y, scaled);
+        logo_painter.end();
     }
 
+    QPainter text_painter(&s->stage_layers[(int)lowerthirds::StageLayer::text]);
+    text_painter.setRenderHint(QPainter::TextAntialiasing);
     const int text_x = box.text_x;
     const Qt::Alignment align = s->alignment == 1 ? Qt::AlignHCenter
                                    : s->alignment == 2 ? Qt::AlignRight : Qt::AlignLeft;
     const int first_y = std::max(s->padding, (height - content_height) / 2);
-    painter.setFont(fitted_headline);
-    painter.setPen(qc(s->text_color));
-    painter.drawText(QRect(text_x, first_y, box.text_width, headline_height),
+    text_painter.setFont(fitted_headline);
+    text_painter.setPen(qc(s->text_color));
+    text_painter.drawText(QRect(text_x, first_y, box.text_width, headline_height),
                      int(align | Qt::AlignVCenter) | int(Qt::TextSingleLine),
                      QString::fromStdString(s->headline));
     if (!s->subtitle.empty()) {
-        painter.setFont(fitted_subtitle);
-        painter.setPen(qc(s->subtitle_color));
-        painter.drawText(QRect(text_x, first_y + headline_height + 4, box.text_width, subtitle_height),
+        text_painter.setFont(fitted_subtitle);
+        text_painter.setPen(qc(s->subtitle_color));
+        text_painter.drawText(QRect(text_x, first_y + headline_height + 4, box.text_width, subtitle_height),
                          int(align | Qt::AlignVCenter) | int(Qt::TextSingleLine),
                          QString::fromStdString(s->subtitle));
     }
-    painter.end();
+    text_painter.end();
+
+    const int divider_x = std::clamp(text_x - std::max(3, s->padding / 3), 0, box.width - 1);
+    QPainter divider_painter(&s->stage_layers[(int)lowerthirds::StageLayer::divider]);
+    divider_painter.setPen(Qt::NoPen);
+    divider_painter.fillRect(QRect(divider_x, first_y, std::max(2, s->accent),
+                                   std::max(1, content_height)), qc(s->accent_color));
+    divider_painter.end();
+
+    // Keep the established Fade/Slide output as a single cached composition.
+    s->frame = QImage(box.width, height, QImage::Format_RGBA8888);
+    s->frame.fill(Qt::transparent);
+    QPainter composite(&s->frame);
+    for (const auto layer : {lowerthirds::StageLayer::panel,
+                             lowerthirds::StageLayer::divider,
+                             lowerthirds::StageLayer::logo,
+                             lowerthirds::StageLayer::text}) {
+        if (layer == lowerthirds::StageLayer::divider && s->entrance != 2 && s->exit != 2)
+            continue;
+        composite.drawImage(0, 0, s->stage_layers[(int)layer]);
+    }
+    composite.end();
+    s->stage_divider_anchor = divider_x;
     s->dirty = true;
 }
 
@@ -254,6 +287,8 @@ void destroy(void *ptr)
     obs_hotkey_unregister(s->hide_key);
     obs_enter_graphics();
     if (s->texture) gs_texture_destroy(s->texture);
+    for (auto *texture : s->stage_textures)
+        if (texture) gs_texture_destroy(texture);
     if (s->effect) gs_effect_destroy(s->effect);
     obs_leave_graphics();
     delete s;
@@ -291,10 +326,57 @@ void render(void *ptr, gs_effect_t *)
         if (s->texture) gs_texture_destroy(s->texture);
         const uint8_t *data = s->frame.constBits();
         s->texture = gs_texture_create(s->frame.width(), s->frame.height(), GS_RGBA, 1, &data, 0);
+        for (size_t i = 0; i < 4; ++i) {
+            if (s->stage_textures[i]) gs_texture_destroy(s->stage_textures[i]);
+            const uint8_t *layer_data = s->stage_layers[i].constBits();
+            s->stage_textures[i] = gs_texture_create(s->stage_layers[i].width(),
+                s->stage_layers[i].height(), GS_RGBA, 1, &layer_data, 0);
+        }
         s->dirty = false;
     }
     if (!s->texture || !s->effect) return;
     const bool target_visible = s->transition.target_visible;
+    const int animation = target_visible ? s->entrance : s->exit;
+    // Exact hidden and fully visible endpoints use the same composite as the
+    // established render path, avoiding alpha differences between layers.
+    if (s->animation_opacity <= 0.f) return;
+    const bool staged = animation == 2 && s->animation_opacity < 1.f;
+    if (staged) {
+        for (auto *texture : s->stage_textures)
+            if (!texture) return;
+        const auto masks = lowerthirds::staged_masks(s->animation_opacity,
+            (float)s->frame.width(), (float)s->stage_divider_anchor);
+        gs_blend_state_push();
+        gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA,
+                                   GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+        for (const auto layer : lowerthirds::staged_layer_order) {
+            const int index = (int)layer;
+            float clip_right = 1.f;
+            float layer_opacity = s->opacity;
+            float translate_x = 0.f;
+            if (layer == lowerthirds::StageLayer::panel)
+                clip_right = masks.panel_right;
+            else if (layer == lowerthirds::StageLayer::logo || layer == lowerthirds::StageLayer::text) {
+                clip_right = masks.content_right;
+                translate_x = -masks.content_shift;
+            } else {
+                layer_opacity *= masks.divider_alpha;
+                translate_x = masks.divider_x * s->frame.width() - s->stage_divider_anchor;
+            }
+            gs_matrix_push();
+            if (translate_x != 0.f) gs_matrix_translate3f(translate_x, 0.f, 0.f);
+            gs_effect_set_texture(gs_effect_get_param_by_name(s->effect, "image"),
+                                  s->stage_textures[index]);
+            gs_effect_set_float(gs_effect_get_param_by_name(s->effect, "opacity"), layer_opacity);
+            gs_effect_set_float(gs_effect_get_param_by_name(s->effect, "clip_min"), 0.f);
+            gs_effect_set_float(gs_effect_get_param_by_name(s->effect, "clip_max"), clip_right);
+            while (gs_effect_loop(s->effect, "Draw"))
+                gs_draw_sprite(s->stage_textures[index], 0, s->frame.width(), s->frame.height());
+            gs_matrix_pop();
+        }
+        gs_blend_state_pop();
+        return;
+    }
     const bool sliding = target_visible ? s->entrance == 1 : s->exit == 1;
     const float slide = sliding ? float(s->frame.height()) * (1.f - s->animation_opacity) : 0.f;
     gs_matrix_push();
@@ -302,6 +384,8 @@ void render(void *ptr, gs_effect_t *)
     gs_effect_set_texture(gs_effect_get_param_by_name(s->effect, "image"), s->texture);
     gs_effect_set_float(gs_effect_get_param_by_name(s->effect, "opacity"),
                         s->animation_opacity * s->opacity);
+    gs_effect_set_float(gs_effect_get_param_by_name(s->effect, "clip_min"), 0.f);
+    gs_effect_set_float(gs_effect_get_param_by_name(s->effect, "clip_max"), 1.f);
     gs_blend_state_push();
     gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA,
                                GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
@@ -357,6 +441,10 @@ bool hide_button(obs_properties_t *, obs_property_t *, void *data)
 obs_properties_t *properties(void *data)
 {
     auto *props = obs_properties_create();
+    // Keep these at the root so operators can trigger the source without
+    // opening the Animation group. The IDs remain compatible with saved UI.
+    obs_properties_add_button(props, "show_now", obs_module_text("ShowNow"), show_button);
+    obs_properties_add_button(props, "hide_now", obs_module_text("HideNow"), hide_button);
     auto *group = obs_properties_create();
     auto *list = obs_properties_add_list(group, "preset", "Preset", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     for (int i = 0; i < (int)lowerthirds::presets.size(); ++i)
@@ -409,14 +497,14 @@ obs_properties_t *properties(void *data)
     obs_properties_add_bool(group, "animate", "Enable animation");
     auto *entrance = obs_properties_add_list(group, "entrance", "Entrance", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(entrance, "Fade", 0); obs_property_list_add_int(entrance, "Slide", 1);
+    obs_property_list_add_int(entrance, "Staged Reveal", 2);
     auto *exit = obs_properties_add_list(group, "exit", "Exit", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(exit, "Fade", 0); obs_property_list_add_int(exit, "Slide", 1);
+    obs_property_list_add_int(exit, "Staged Reveal", 2);
     obs_properties_add_int(group, "duration", "Duration (ms)", 0, 3000, 25);
     obs_properties_add_int(group, "hold", "Hold time (seconds, 0 = no auto-hide)", 0, 30, 1);
     auto *direction = obs_properties_add_list(group, "direction", "Slide direction", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(direction, "Up", 0); obs_property_list_add_int(direction, "Down", 1);
-    obs_properties_add_button(group, "show_now", "Show now", show_button);
-    obs_properties_add_button(group, "hide_now", "Hide now", hide_button);
     obs_properties_add_group(props, "animation", "Animation", OBS_GROUP_NORMAL, group);
     (void)data;
     return props;

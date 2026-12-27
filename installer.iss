@@ -1,6 +1,6 @@
 #define MyAppName "LowerThird"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.1.1"
 #endif
 [Setup]
 AppId={{F79387F4-23E1-4EB1-9049-1CA1F4F2A030}

@@ -98,6 +98,43 @@ struct Transition {
     bool complete() const { return target_visible ? opacity >= 1.f : opacity <= 0.f; }
 };
 
+// Staged Reveal is driven by the same reversible 0..1 transition as Fade/Slide.
+// Each visual stage uses smoothstep so an interrupted transition can be reversed
+// from its current progress without restarting or changing the reported bounds.
+struct StageMasks {
+    float panel_right;
+    float content_right;
+    float divider_x;
+    float divider_alpha;
+    float content_shift;
+};
+
+inline float smooth_range(float value, float start, float end)
+{
+    if (end <= start) return value >= end ? 1.f : 0.f;
+    const float t = std::clamp((value - start) / (end - start), 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+inline StageMasks staged_masks(float progress, float width, float divider_anchor)
+{
+    const float p = std::clamp(progress, 0.f, 1.f);
+    const float w = std::max(1.f, width);
+    const float panel = smooth_range(p, 0.f, .72f);
+    const float content = smooth_range(p, .36f, .86f);
+    // After content has cleared, the divider keeps travelling to the right as
+    // the panel contracts. At full reveal it rests at the preset's divider.
+    const float sweep = 1.f - smooth_range(p, .08f, .72f);
+    const float divider_x = divider_anchor + (w - divider_anchor) * sweep;
+    const float divider_alpha = smooth_range(p, 0.f, .12f);
+    return {panel, content, std::clamp(divider_x / w, 0.f, 1.f), divider_alpha,
+            (1.f - content) * 24.f};
+}
+
+enum class StageLayer { panel, logo, text, divider };
+inline constexpr std::array<StageLayer, 4> staged_layer_order{
+    StageLayer::panel, StageLayer::divider, StageLayer::logo, StageLayer::text};
+
 inline float opacity_from_percent(int percent)
 {
     return std::clamp(percent, 0, 100) / 100.f;

@@ -1,6 +1,8 @@
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float opacity;
+uniform float clip_min;
+uniform float clip_max;
 
 sampler_state imageSampler {
     Filter = Linear;
@@ -24,7 +26,8 @@ VertInOut VSDefault(VertInOut vert_in)
 float4 PSDraw(VertInOut vert_in) : TARGET
 {
     float4 color = image.Sample(imageSampler, vert_in.uv);
-    color.a *= opacity;
+    float clipped = step(clip_min, vert_in.uv.x) * step(vert_in.uv.x, clip_max);
+    color.a *= opacity * clipped;
     return color;
 }
 
