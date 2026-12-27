@@ -709,23 +709,23 @@ std::string slot_key(int slot, const char *field)
 
 lowerthirds::TextSlots read_slots(obs_data_t *d)
 {
-    lowerthirds::TextSlots slots;
-    slots.active = std::clamp((int)obs_data_get_int(d, "active_slot"), 1, 10);
+    lowerthirds::TextSlots bank;
+    bank.active = std::clamp((int)obs_data_get_int(d, "active_slot"), 1, 10);
     for (int slot = 1; slot <= 10; ++slot) {
         const auto h = slot_key(slot, "headline");
         const auto sub = slot_key(slot, "subtitle");
         if (obs_data_has_user_value(d, h.c_str()) || obs_data_has_user_value(d, sub.c_str()))
-            slots.store(slot, obs_data_get_string(d, h.c_str()), obs_data_get_string(d, sub.c_str()));
+            bank.store(slot, obs_data_get_string(d, h.c_str()), obs_data_get_string(d, sub.c_str()));
     }
-    return slots;
+    return bank;
 }
 
-void write_slots(obs_data_t *d, const lowerthirds::TextSlots &slots)
+void write_slots(obs_data_t *d, const lowerthirds::TextSlots &bank)
 {
     for (int slot = 1; slot <= 10; ++slot) {
         const auto h = slot_key(slot, "headline");
         const auto sub = slot_key(slot, "subtitle");
-        const auto &value = slots.slots[(size_t)(slot - 1)];
+        const auto &value = bank.entries[(size_t)(slot - 1)];
         obs_data_set_string(d, h.c_str(), value.headline.c_str());
         obs_data_set_string(d, sub.c_str(), value.subtitle.c_str());
     }
@@ -733,29 +733,29 @@ void write_slots(obs_data_t *d, const lowerthirds::TextSlots &slots)
 
 bool slot_changed(obs_properties_t *, obs_property_t *, obs_data_t *d)
 {
-    auto slots = read_slots(d);
+    auto bank = read_slots(d);
     const int next = std::clamp((int)obs_data_get_int(d, "content_slot"), 1, 10);
     const std::string current_headline = obs_data_get_string(d, "headline");
     const std::string current_subtitle = obs_data_get_string(d, "subtitle");
-    if (slots.active == 1 && !slots.slots[0].stored)
-        slots.seed_legacy(current_headline, current_subtitle);
-    const auto selected = slots.select(next, current_headline, current_subtitle);
-    obs_data_set_int(d, "content_slot", slots.active);
-    obs_data_set_int(d, "active_slot", slots.active);
+    if (bank.active == 1 && !bank.entries[0].stored)
+        bank.seed_legacy(current_headline, current_subtitle);
+    const auto selected = bank.select(next, current_headline, current_subtitle);
+    obs_data_set_int(d, "content_slot", bank.active);
+    obs_data_set_int(d, "active_slot", bank.active);
     obs_data_set_string(d, "headline", selected.headline.c_str());
     obs_data_set_string(d, "subtitle", selected.subtitle.c_str());
     padding_changed(nullptr, nullptr, d);
-    write_slots(d, slots);
+    write_slots(d, bank);
     return true;
 }
 
 bool text_changed(obs_properties_t *, obs_property_t *, obs_data_t *d)
 {
     const int slot = std::clamp((int)obs_data_get_int(d, "content_slot"), 1, 10);
-    auto slots = read_slots(d);
-    slots.active = slot;
-    slots.store(slot, obs_data_get_string(d, "headline"), obs_data_get_string(d, "subtitle"));
-    write_slots(d, slots);
+    auto bank = read_slots(d);
+    bank.active = slot;
+    bank.store(slot, obs_data_get_string(d, "headline"), obs_data_get_string(d, "subtitle"));
+    write_slots(d, bank);
     obs_data_set_int(d, "active_slot", slot);
     padding_changed(nullptr, nullptr, d);
     return false;

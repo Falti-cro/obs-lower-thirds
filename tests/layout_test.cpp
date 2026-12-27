@@ -137,16 +137,16 @@ int main()
               tall_fit.width <= 180.01f && tall_fit.height <= 50.01f &&
               wide_fit.width / wide_fit.height > 2.3f && tall_fit.height == 50.f,
           "wide and tall customer logos keep aspect ratio in the same fixed box");
-    TextSlots slots;
-    slots.seed_legacy("Legacy headline", "Legacy subtitle");
-    const auto blank_slot = slots.select(2, "Legacy headline", "Legacy subtitle");
+    TextSlots bank;
+    bank.seed_legacy("Legacy headline", "Legacy subtitle");
+    const auto blank_slot = bank.select(2, "Legacy headline", "Legacy subtitle");
     check(blank_slot.headline.empty() && blank_slot.subtitle.empty(),
-          "new text slots start blank while legacy content migrates to slot one");
-    slots.store(2, "Second headline", "Second subtitle");
-    const auto first_slot = slots.select(1, "Second headline", "Second subtitle");
+          "new text bank start blank while legacy content migrates to slot one");
+    bank.store(2, "Second headline", "Second subtitle");
+    const auto first_slot = bank.select(1, "Second headline", "Second subtitle");
     check(first_slot.headline == "Legacy headline" && first_slot.subtitle == "Legacy subtitle",
           "switching back restores independent legacy slot-one text");
-    const auto second_slot = slots.select(2, "Legacy headline", "Legacy subtitle");
+    const auto second_slot = bank.select(2, "Legacy headline", "Legacy subtitle");
     check(second_slot.headline == "Second headline" && second_slot.subtitle == "Second subtitle",
           "slot switching persists and restores each editable text pair");
 

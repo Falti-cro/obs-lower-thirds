@@ -115,19 +115,19 @@ struct TextSlot {
 };
 
 struct TextSlots {
-    std::array<TextSlot, 10> slots{};
+    std::array<TextSlot, 10> entries{};
     int active = 1;
 
     void seed_legacy(const std::string &headline, const std::string &subtitle)
     {
-        if (!slots[0].stored)
-            slots[0] = {headline, subtitle, true};
+        if (!entries[0].stored)
+            entries[0] = {headline, subtitle, true};
     }
 
     void store(int slot, const std::string &headline, const std::string &subtitle)
     {
         const int index = std::clamp(slot, 1, 10) - 1;
-        slots[(size_t)index] = {headline, subtitle, true};
+        entries[(size_t)index] = {headline, subtitle, true};
     }
 
     TextSlot select(int slot, const std::string &current_headline,
@@ -135,7 +135,7 @@ struct TextSlots {
     {
         store(active, current_headline, current_subtitle);
         active = std::clamp(slot, 1, 10);
-        return slots[(size_t)(active - 1)];
+        return entries[(size_t)(active - 1)];
     }
 };
 
