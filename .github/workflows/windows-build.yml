@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v5
       - name: Restore OBS 28.1.2 source cache
         id: source-cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: obs-sdk
           key: obs28-source-28.1.2-windows-2022-x64-v1
@@ -30,9 +30,16 @@ jobs:
           ref: 28.1.2
           path: obs-sdk
           submodules: recursive
+          persist-credentials: false
+      - name: Save OBS source cache immediately
+        if: steps.source-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: obs-sdk
+          key: obs28-source-28.1.2-windows-2022-x64-v1
       - name: Restore OBS build and dependency cache
         id: obs-cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: |
             obs-sdk/build64
@@ -49,6 +56,14 @@ jobs:
           $env:CXXFLAGS = "/wd5286 /wd5287"
           ./CI/build-windows.ps1 -BuildArch x64 -BuildConfiguration Release
           cmake --install build64 --config Release
+      - name: Save OBS SDK and dependency cache immediately
+        if: steps.obs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            obs-sdk/build64
+            obs-build-dependencies
+          key: obs28-2022-msvc-x64-deps-2022-08-02-qt-6.3.1-lowerthird-v1
       - name: Configure plugin
         shell: pwsh
         run: |

@@ -222,7 +222,12 @@ void *create(obs_data_t *settings, obs_source_t *context)
 {
     auto *s = new Source();
     s->context = context;
-    const char *path = obs_module_file("lowerthird.effect");
+    char *path = obs_module_file("lowerthird.effect");
+    if (!path) {
+        blog(LOG_ERROR, "[LowerThird] lowerthird.effect not found");
+        delete s;
+        return nullptr;
+    }
     char *errors = nullptr;
     obs_enter_graphics();
     s->effect = gs_effect_create_from_file(path, &errors);
